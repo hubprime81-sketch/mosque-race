@@ -111,16 +111,24 @@
 <script>
 (function () {
   var srcs = [
-    'https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js',
-    'https://unpkg.com/three@0.149.0/build/three.min.js',
+    'https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js',
+    'https://unpkg.com/three@0.147.0/build/three.min.js',
     'three.min.js'
   ];
+  function loadGLTF() {
+    var l = document.createElement('script');
+    l.src = 'https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js';
+    l.async = false;
+    l.onerror = function () { window.__gltfFailed = true; };
+    document.head.appendChild(l);
+  }
   var i = 0;
   function next() {
     if (i >= srcs.length) { window.__threeFailed = true; return; }
     var s = document.createElement('script');
     s.src = srcs[i++];
     s.async = false;
+    s.onload = function () { if (!window.__gltfLoaded) { window.__gltfLoaded = true; loadGLTF(); } };
     s.onerror = next;
     document.head.appendChild(s);
   }
@@ -661,6 +669,95 @@ function __startGame() {
     };
   }
 
+  /* ---------- realistic rigged character (GLB) with stylized fallback ---------- */
+  var HERO_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r147/examples/models/gltf/Soldier.glb';
+  var heroCache = null, heroLoading = false, heroQueue = [];
+  function loadHero(cb) {
+    if (heroCache) { cb(heroCache); return; }
+    heroQueue.push(cb);
+    if (heroLoading) return;
+    heroLoading = true;
+    var tries = 0;
+    (function wait() {
+      if (!T.GLTFLoader) {
+        if (++tries > 80) { heroLoading = false; heroQueue = []; return; }
+        setTimeout(wait, 100); return;
+      }
+      new T.GLTFLoader().load(HERO_URL, function (g) {
+        heroCache = g; heroLoading = false;
+        var q = heroQueue; heroQueue = [];
+        q.forEach(function (f) { try { f(g); } catch (e) {} });
+      }, undefined, function () { heroLoading = false; heroQueue = []; });
+    })();
+  }
+
+  function dressHero(root, key) {
+    var boy = key !== 'girl';
+    root.traverse(function (o) {
+      if (o.isMesh && o.material) {
+        o.material = o.material.clone();
+        o.material.map = null;
+        o.material.normalMap = null;
+        if (o.material.name && o.material.name.indexOf('Visor') >= 0) {
+          o.material.color.setHex(boy ? 0xd9a878 : 0xe8c3cf);
+        } else {
+          o.material.color.setHex(boy ? 0xf2ecdc : 0xe9c6d3);
+        }
+        if (o.material.roughness !== undefined) o.material.roughness = 0.92;
+        if (o.material.metalness !== undefined) o.material.metalness = 0.0;
+        o.material.needsUpdate = true;
+      }
+    });
+    var hips = root.getObjectByName('mixamorigHips');
+    var head = root.getObjectByName('mixamorigHead');
+    if (hips && !root.userData.dress) {
+      var dress = new T.Mesh(new T.CylinderGeometry(0.17, 0.4, 1.0, 18, 1, true),
+        new T.MeshStandardMaterial({ color: 0xf3ecdc, roughness: 0.95, side: T.DoubleSide }));
+      dress.position.set(0, -0.46, 0);
+      dress.castShadow = true;
+      hips.add(dress);
+      root.userData.dress = dress;
+    }
+    if (head && !root.userData.hijab) {
+      var hj = new T.Group();
+      var cap = new T.Mesh(new T.SphereGeometry(0.125, 18, 14),
+        new T.MeshStandardMaterial({ color: 0xe9c6d3, roughness: 0.95 }));
+      cap.scale.set(1.06, 1.12, 1.02); cap.position.set(0, 0.02, -0.03);
+      hj.add(cap);
+      var drape = new T.Mesh(new T.CylinderGeometry(0.11, 0.2, 0.3, 16, 1, true),
+        new T.MeshStandardMaterial({ color: 0xe9c6d3, roughness: 0.95, side: T.DoubleSide }));
+      drape.position.set(0, -0.13, -0.01);
+      hj.add(drape);
+      hj.position.set(0, 0.11, 0);
+      head.add(hj);
+      root.userData.hijab = hj;
+    }
+    if (root.userData.dress) {
+      root.userData.dress.material.color.setHex(boy ? 0xf3ecdc : 0xe9c6d3);
+      root.userData.dress.scale.set(boy ? 1.0 : 1.12, boy ? 1.0 : 1.05, boy ? 1.0 : 1.12);
+    }
+    if (root.userData.hijab) root.userData.hijab.visible = !boy;
+  }
+
+  function attachHero(g, key) {
+    if (!kid) return;
+    if (kid.glb) { dressHero(kid.glb.root, key); return; }
+    var root = g.scene;
+    root.scale.setScalar(key === 'girl' ? 0.86 : 0.93);
+    root.traverse(function (o) {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
+    });
+    dressHero(root, key);
+    var mixer = new T.AnimationMixer(root);
+    var acts = {};
+    g.animations.forEach(function (c) { acts[c.name] = mixer.clipAction(c); });
+    if (acts.Idle) acts.Idle.play();
+    if (acts.Run) { acts.Run.play(); acts.Run.weight = 0; }
+    playerGroup.add(root);
+    kid.glb = { root: root, mixer: mixer, acts: acts, mode: 'Idle', yaw: 0 };
+    kid.root.visible = false;
+  }
+
   var CHARS = {
     boy: {
       shirt: 0xf6f1e4, pants: 0xf6f1e4, robe: true, robeColor: 0xf7f2e6,
@@ -678,6 +775,11 @@ function __startGame() {
     if (kid) { playerGroup.remove(kid.root); }
     kid = makePerson(CHARS[currentChar]);
     playerGroup.add(kid.root);
+    kid.glb = null;
+    var useGlb = (location.search || '').indexOf('hero=glb') >= 0;
+    if (useGlb) {
+      (function (key) { loadHero(function (g) { if (currentChar === key) attachHero(g, key); }); })(currentChar);
+    }
     // character effects: aura + magic ring
     var auraTex = (function () {
       var c = document.createElement('canvas'); c.width = 128; c.height = 128;
@@ -1459,7 +1561,19 @@ function __startGame() {
     // animation
     var k = clamp(player.speed / RUN, 0, 1);
     animT += dt * (2.6 + k * 9);
-    animatePerson(kid, animT, k, !player.onGround);
+    if (kid.glb) {
+      var want = (k > 0.08 || !player.onGround) ? 'Run' : 'Idle';
+      if (want !== kid.glb.mode && kid.glb.acts[want]) {
+        var from = kid.glb.acts[kid.glb.mode], to = kid.glb.acts[want];
+        if (from) from.fadeOut(0.18);
+        to.reset().fadeIn(0.18).play();
+        kid.glb.mode = want;
+      }
+      kid.glb.mixer.update(dt * (0.55 + k * 1.15));
+      kid.glb.root.rotation.y = player.angle + kid.glb.yaw;
+    } else {
+      animatePerson(kid, animT, k, !player.onGround);
+    }
     kid.glow.material.opacity = clamp(state.hearts / 16, 0, 0.4);
     if (kid.blob) { kid.blob.position.y = 0.015 - player.y; kid.blob.material.opacity = 0.26 / (1 + player.y * 1.6); }
     kid.glow.scale.setScalar(1 + state.hearts * 0.02);
