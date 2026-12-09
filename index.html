@@ -260,12 +260,12 @@ function __startGame() {
   var sun = new T.DirectionalLight(0xfff0c8, 1.05);
   sun.position.set(-18, 34, 16);
   sun.castShadow = true;
-  sun.shadow.mapSize.width = 1024; sun.shadow.mapSize.height = 1024;
-  sun.shadow.camera.left = -22; sun.shadow.camera.right = 22;
-  sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -22;
+  sun.shadow.mapSize.width = 2048; sun.shadow.mapSize.height = 2048;
+  sun.shadow.camera.left = -13; sun.shadow.camera.right = 13;
+  sun.shadow.camera.top = 13; sun.shadow.camera.bottom = -13;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 120;
-  sun.shadow.bias = -0.0009;
-  sun.shadow.radius = 3;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+  sun.shadow.radius = 2;
   scene.add(sun);
   scene.add(sun.target);
   var fill = new T.DirectionalLight(0xffd9a8, 0.32); fill.position.set(20, 12, -30); scene.add(fill);
@@ -300,8 +300,8 @@ function __startGame() {
   }
 
   var MAT = {
-    road: new T.MeshLambertMaterial({ color: 0x8a7f70 }),
-    sand: new T.MeshLambertMaterial({ color: 0xefd2a4 }),
+    road: new T.MeshLambertMaterial({ color: 0x60594f }),
+    sand: new T.MeshLambertMaterial({ color: 0xe7c795 }),
     mud: new T.MeshLambertMaterial({ color: 0x7d5c33 }),
     pit: new T.MeshLambertMaterial({ color: 0x1b2130 }),
     wall: new T.MeshLambertMaterial({ color: 0xd8b98a }),
@@ -320,6 +320,49 @@ function __startGame() {
     dome: new T.MeshLambertMaterial({ color: 0xe0b859 })
   };
 
+  /* ---------- procedural textures ---------- */
+  function facadeTexture(baseHex, winHex) {
+    var c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    var x = c.getContext('2d');
+    x.fillStyle = baseHex; x.fillRect(0, 0, 128, 128);
+    var gr = x.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, 'rgba(255,255,255,0.12)');
+    gr.addColorStop(1, 'rgba(0,0,0,0.12)');
+    x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+    var rows = 4, cols = 3, cw = 128 / cols, ch = 128 / rows;
+    for (var r = 0; r < rows; r++) {
+      for (var k = 0; k < cols; k++) {
+        var wx = k * cw + cw * 0.2, wy = r * ch + ch * 0.16, ww = cw * 0.6, wh = ch * 0.52;
+        x.fillStyle = winHex; x.fillRect(wx, wy, ww, wh);
+        x.fillStyle = 'rgba(255,255,255,0.22)'; x.fillRect(wx, wy, ww, wh * 0.22);
+        x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(wx, wy + wh * 0.78, ww, wh * 0.22);
+        x.strokeStyle = 'rgba(90,70,50,0.35)'; x.lineWidth = 1; x.strokeRect(wx, wy, ww, wh);
+      }
+    }
+    var t = new T.CanvasTexture(c);
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    return t;
+  }
+  var FACADES = [
+    facadeTexture('#f2ddba', '#31465f'),
+    facadeTexture('#e7c9ae', '#2b3d55'),
+    facadeTexture('#efd9b6', '#3a4b60'),
+    facadeTexture('#dfd3c0', '#33455c')
+  ];
+
+  function noiseTexture(base, speck) {
+    var c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    var x = c.getContext('2d');
+    x.fillStyle = base; x.fillRect(0, 0, 128, 128);
+    for (var i = 0; i < 2600; i++) {
+      x.fillStyle = 'rgba(' + speck + ',' + (0.05 + Math.random() * 0.12).toFixed(2) + ')';
+      x.fillRect(Math.random() * 128, Math.random() * 128, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    }
+    var t = new T.CanvasTexture(c);
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    return t;
+  }
+
   /* ---------------- player ---------------- */
   var SKIN = new T.MeshLambertMaterial({ color: 0xd8a071 });
   var SHIRT = new T.MeshLambertMaterial({ color: 0x2a5db0 });
@@ -327,48 +370,131 @@ function __startGame() {
   var HAIR = new T.MeshLambertMaterial({ color: 0x241a12 });
   var kid = { root: new T.Group(), body: null, head: null, armL: null, armR: null, legL: null, legR: null, glow: null };
 
-  (function buildKid() {
-    var g = kid.root;
-    var torso = new T.Mesh(new T.CapsuleGeometry(0.25, 0.34, 6, 12), SHIRT);
-    torso.position.y = 1.06; torso.castShadow = true; g.add(torso); kid.body = torso;
+  /* ---------- character rig (realistic child proportions) ---------- */
+  function makePerson(o) {
+    o = o || {};
+    var skin = new T.MeshPhongMaterial({ color: o.skin || 0xd9a878, shininess: 7, specular: 0x1b1410 });
+    var shirt = new T.MeshPhongMaterial({ color: o.shirt || 0xf2ede0, shininess: 5, specular: 0x121212 });
+    var pants = new T.MeshPhongMaterial({ color: o.pants || 0x2f3a52, shininess: 5, specular: 0x121212 });
+    var shoe = new T.MeshPhongMaterial({ color: o.shoe || 0x2a2320, shininess: 14, specular: 0x333333 });
+    var hairMat = new T.MeshPhongMaterial({ color: o.hair || 0x231a13, shininess: 10, specular: 0x222222 });
+    var capMat = o.cap === false ? null : new T.MeshPhongMaterial({ color: o.cap || 0xf7f3e8, shininess: 3, specular: 0x0c0c0c });
 
-    var head = new T.Mesh(new T.SphereGeometry(0.21, 14, 12), SKIN);
-    head.position.y = 1.56; head.castShadow = true; g.add(head); kid.head = head;
+    var root = new T.Group();
+    var body = new T.Group(); root.add(body);
 
-    var hair = new T.Mesh(new T.SphereGeometry(0.218, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), HAIR);
-    hair.position.y = 1.585; g.add(hair);
+    function joint(parent, x, y, z) { var g = new T.Group(); g.position.set(x, y, z || 0); parent.add(g); return g; }
 
-    var eyeMat = new T.MeshBasicMaterial({ color: 0x241a12 });
-    var eyeL = new T.Mesh(new T.SphereGeometry(0.032, 8, 8), eyeMat);
-    eyeL.position.set(-0.075, 1.565, 0.185); g.add(eyeL);
-    var eyeR = new T.Mesh(new T.SphereGeometry(0.032, 8, 8), eyeMat);
-    eyeR.position.set(0.075, 1.565, 0.185); g.add(eyeR);
-    var smile = new T.Mesh(new T.TorusGeometry(0.055, 0.014, 6, 12, Math.PI), new T.MeshBasicMaterial({ color: 0x8c4a3a }));
-    smile.position.set(0, 1.5, 0.19); smile.rotation.z = Math.PI; g.add(smile);
+    // pelvis + torso (tapered) + modest tunic skirt
+    var pelvis = new T.Mesh(new T.CylinderGeometry(0.105, 0.115, 0.14, 12), pants);
+    pelvis.position.y = 0.60; pelvis.castShadow = true; body.add(pelvis);
+    var torso = new T.Mesh(new T.CylinderGeometry(0.142, 0.118, 0.38, 14), shirt);
+    torso.position.y = 0.85; torso.castShadow = true; body.add(torso);
+    var tunic = new T.Mesh(new T.CylinderGeometry(0.125, 0.175, 0.26, 14, 1, true), shirt);
+    tunic.position.y = 0.58; tunic.castShadow = true; body.add(tunic);
+    var collar = new T.Mesh(new T.CylinderGeometry(0.062, 0.075, 0.05, 12), shirt);
+    collar.position.y = 1.045; body.add(collar);
 
-    function limb(mat, w, h, x, y) {
-      var pivot = new T.Group(); pivot.position.set(x, y, 0);
-      var m = new T.Mesh(new T.CapsuleGeometry(w * 0.62, Math.max(0.05, h - w * 1.3), 4, 8), mat);
-      m.position.y = -h / 2; m.castShadow = true; pivot.add(m);
-      g.add(pivot); return pivot;
+    var neck = new T.Mesh(new T.CylinderGeometry(0.048, 0.054, 0.08, 10), skin);
+    neck.position.y = 1.075; body.add(neck);
+
+    var head = new T.Mesh(new T.SphereGeometry(0.112, 20, 16), skin);
+    head.scale.set(1.0, 1.12, 0.96); head.position.y = 1.20; head.castShadow = true; body.add(head);
+
+    // hair cap + optional taqiyah
+    var hair = new T.Mesh(new T.SphereGeometry(0.117, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
+    hair.scale.set(1.02, 1.05, 1.0); hair.position.y = 1.205; body.add(hair);
+    if (capMat) {
+      var cap = new T.Mesh(new T.SphereGeometry(0.108, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), capMat);
+      cap.position.y = 1.245; cap.castShadow = true; body.add(cap);
     }
-    kid.armL = limb(SKIN, 0.13, 0.52, -0.33, 1.32);
-    kid.armR = limb(SKIN, 0.13, 0.52, 0.33, 1.32);
-    kid.legL = limb(PANTS, 0.16, 0.6, -0.14, 0.75);
-    kid.legR = limb(PANTS, 0.16, 0.6, 0.14, 0.75);
 
-    var glowMat = new T.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.0 });
-    var glow = new T.Mesh(new T.SphereGeometry(0.62, 12, 10), glowMat);
-    glow.position.y = 1.56; g.add(glow); kid.glow = glow;
+    // face
+    var eyeW = new T.MeshPhongMaterial({ color: 0xf6f2ea, shininess: 30 });
+    var iris = new T.MeshPhongMaterial({ color: 0x3a2618, shininess: 40 });
+    var lipMat = new T.MeshPhongMaterial({ color: 0xb0705c, shininess: 10 });
+    [-1, 1].forEach(function (sx) {
+      var white = new T.Mesh(new T.SphereGeometry(0.026, 10, 8), eyeW);
+      white.scale.set(1, 0.85, 0.6); white.position.set(sx * 0.042, 1.212, 0.098); body.add(white);
+      var pup = new T.Mesh(new T.SphereGeometry(0.014, 8, 8), iris);
+      pup.position.set(sx * 0.045, 1.212, 0.117); body.add(pup);
+      var brow = new T.Mesh(new T.BoxGeometry(0.05, 0.008, 0.012), hairMat);
+      brow.position.set(sx * 0.045, 1.245, 0.104); body.add(brow);
+      var ear = new T.Mesh(new T.SphereGeometry(0.022, 8, 8), skin);
+      ear.scale.set(0.5, 1, 0.7); ear.position.set(sx * 0.112, 1.205, 0.0); body.add(ear);
+    });
+    var nose = new T.Mesh(new T.SphereGeometry(0.019, 8, 8), skin);
+    nose.scale.set(0.9, 0.9, 1.1); nose.position.set(0, 1.185, 0.112); body.add(nose);
+    var mouth = new T.Mesh(new T.TorusGeometry(0.028, 0.007, 6, 12, Math.PI), lipMat);
+    mouth.position.set(0, 1.162, 0.103); mouth.rotation.z = Math.PI; body.add(mouth);
 
-    var blob = new T.Mesh(new T.CircleGeometry(0.5, 20), new T.MeshBasicMaterial({ color: 0x2a2118, transparent: true, opacity: 0.22 }));
-    blob.rotation.x = -Math.PI / 2; blob.position.y = 0.02; g.add(blob);
-    kid.blob = blob;
-    playerGroup.add(g);
-  })();
+    // arms: shoulder -> elbow -> hand
+    function arm(sx) {
+      var sh = joint(body, sx * 0.152, 0.985);
+      var up = new T.Mesh(new T.CapsuleGeometry(0.042, 0.145, 4, 10), shirt);
+      up.position.y = -0.095; up.castShadow = true; sh.add(up);
+      var el = joint(sh, 0, -0.195);
+      var fore = new T.Mesh(new T.CapsuleGeometry(0.036, 0.13, 4, 10), skin);
+      fore.position.y = -0.085; fore.castShadow = true; el.add(fore);
+      var hand = new T.Mesh(new T.SphereGeometry(0.042, 10, 8), skin);
+      hand.scale.set(0.85, 1.1, 0.7); hand.position.y = -0.175; hand.castShadow = true; el.add(hand);
+      return { sh: sh, el: el };
+    }
+    // legs: hip -> knee -> foot
+    function leg(sx) {
+      var hip = joint(body, sx * 0.072, 0.585);
+      var thigh = new T.Mesh(new T.CapsuleGeometry(0.058, 0.19, 4, 10), pants);
+      thigh.position.y = -0.125; thigh.castShadow = true; hip.add(thigh);
+      var knee = joint(hip, 0, -0.255);
+      var shin = new T.Mesh(new T.CapsuleGeometry(0.045, 0.175, 4, 10), pants);
+      shin.position.y = -0.105; shin.castShadow = true; knee.add(shin);
+      var foot = new T.Mesh(new T.BoxGeometry(0.082, 0.052, 0.185), shoe);
+      foot.position.set(0, -0.252, 0.028); foot.castShadow = true; knee.add(foot);
+      return { hip: hip, knee: knee };
+    }
+    var aL = arm(-1), aR = arm(1), lL = leg(-1), lR = leg(1);
+
+    var glow = new T.Mesh(new T.SphereGeometry(0.55, 14, 10), new T.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.0 }));
+    glow.position.y = 1.1; body.add(glow);
+
+    var blob = new T.Mesh(new T.CircleGeometry(0.42, 20), new T.MeshBasicMaterial({ color: 0x2a2118, transparent: true, opacity: 0.26 }));
+    blob.rotation.x = -Math.PI / 2; blob.position.y = 0.015; root.add(blob);
+
+    return {
+      root: root, body: body, head: head, glow: glow, blob: blob,
+      armL: aL.sh, armR: aR.sh, elbowL: aL.el, elbowR: aR.el,
+      legL: lL.hip, legR: lR.hip, kneeL: lL.knee, kneeR: lR.knee
+    };
+  }
+
+  var kid = makePerson({ shirt: 0xf4efe2, pants: 0x2f3a52, shoe: 0x3a2f27, cap: 0xf9f5ea });
+  kid.root.position.set(0, 0, 0);
+  playerGroup.add(kid.root);
+
+  function animatePerson(p, t, k, air) {
+    if (air) {
+      p.legL.rotation.x = -0.55; p.legR.rotation.x = 0.28;
+      p.kneeL.rotation.x = 0.75; p.kneeR.rotation.x = 0.35;
+      p.armL.rotation.x = -1.25; p.armR.rotation.x = -1.15;
+      p.elbowL.rotation.x = -0.5; p.elbowR.rotation.x = -0.45;
+      p.body.position.y = 0; p.body.rotation.x = 0.08;
+      return;
+    }
+    var sw = Math.sin(t), amp = 0.30 + 0.55 * k;
+    p.legL.rotation.x = sw * amp;
+    p.legR.rotation.x = -sw * amp;
+    p.kneeL.rotation.x = Math.max(0, -sw) * (0.35 + 0.75 * k);
+    p.kneeR.rotation.x = Math.max(0, sw) * (0.35 + 0.75 * k);
+    p.armL.rotation.x = -sw * (0.26 + 0.55 * k);
+    p.armR.rotation.x = sw * (0.26 + 0.55 * k);
+    p.elbowL.rotation.x = -0.22 - 0.5 * k;
+    p.elbowR.rotation.x = -0.22 - 0.5 * k;
+    p.body.position.y = Math.abs(sw) * 0.028 * k;
+    p.body.rotation.x = 0.03 + 0.10 * k;
+  }
 
   /* ---------------- level content ---------------- */
-  var levelData = { obstacles: [], hearts: [], cars: [], kids: [], mosqueZ: 0, len: 0, cfg: LEVELS[0] };
+  var levelData = { obstacles: [], hearts: [], cars: [], kids: [], npcs: [], mosqueZ: 0, len: 0, cfg: LEVELS[0] };
   var heartTex = {};
 
   function dhikrTexture(text) {
@@ -410,6 +536,7 @@ function __startGame() {
     levelData.hearts = [];
     levelData.cars = [];
     levelData.kids = [];
+    levelData.npcs = [];
 
     var rng = mulberry32(9751 + idx * 331);
     var L = cfg.len;
@@ -422,15 +549,31 @@ function __startGame() {
     scene.fog.near = 40; scene.fog.far = 150;
 
     // ground + road
-    var ground = new T.Mesh(new T.PlaneGeometry(140, L + 120), MAT.sand);
+    var sandTex = noiseTexture('#e7c795', '150,120,80');
+    sandTex.repeat.set(28, 40);
+    var sandMat = new T.MeshPhongMaterial({ map: sandTex, shininess: 2, specular: 0x0a0a0a });
+    var ground = new T.Mesh(new T.PlaneGeometry(140, L + 120), sandMat);
     ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, -L / 2);
     ground.receiveShadow = true;
     levelGroup.add(ground);
 
-    var road = new T.Mesh(new T.PlaneGeometry(9, L + 30), MAT.road);
+    var roadTex = noiseTexture('#4d4a46', '30,28,26');
+    roadTex.repeat.set(3, 60);
+    var roadMat = new T.MeshPhongMaterial({ map: roadTex, shininess: 8, specular: 0x151515 });
+    var road = new T.Mesh(new T.PlaneGeometry(9, L + 30), roadMat);
     road.rotation.x = -Math.PI / 2; road.position.set(0, 0.01, -L / 2 + 8);
     road.receiveShadow = true;
     levelGroup.add(road);
+
+    // sidewalks + kerbs
+    var kerbMat = new T.MeshLambertMaterial({ color: 0xcfc3ae });
+    var kerbGeo = new T.BoxGeometry(1.6, 0.14, L + 30);
+    [-1, 1].forEach(function (sd) {
+      var sw = new T.Mesh(kerbGeo, kerbMat);
+      sw.position.set(sd * 5.3, 0.05, -L / 2 + 8);
+      sw.receiveShadow = true;
+      levelGroup.add(sw);
+    });
 
     // lane dashes
     var dashGeo = new T.PlaneGeometry(0.28, 2.2);
@@ -445,18 +588,20 @@ function __startGame() {
     for (var z = 6; z > -L - 20; z -= 11 + rng() * 6) {
       for (var s = -1; s <= 1; s += 2) {
         if (rng() < 0.22) continue;
-        var h = 3 + rng() * 9;
-        var w = 3 + rng() * 3.4;
-        var mat = [MAT.bld1, MAT.bld2, MAT.bld3][Math.floor(rng() * 3)];
+        var h = 3.2 + rng() * 10;
+        var w = 3.2 + rng() * 3.4;
+        var ftex = FACADES[Math.floor(rng() * FACADES.length)].clone();
+        ftex.needsUpdate = true;
+        ftex.repeat.set(Math.max(1, Math.round(w / 3.4)), Math.max(1, Math.round(h / 3.1)));
+        var mat = new T.MeshPhongMaterial({ map: ftex, shininess: 5, specular: 0x101010 });
         var b = new T.Mesh(new T.BoxGeometry(w, h, w), mat);
         b.position.set(s * (7.5 + rng() * 5), h / 2, z - rng() * 4);
         b.castShadow = true; b.receiveShadow = true;
         levelGroup.add(b);
-        if (rng() < 0.5) {
-          var win = new T.Mesh(new T.BoxGeometry(w * 0.5, h * 0.18, 0.06), new T.MeshLambertMaterial({ color: 0x2b3d55 }));
-          win.position.set(b.position.x, b.position.y + h * 0.12, b.position.z + (s > 0 ? -w / 2 - 0.04 : w / 2 + 0.04));
-          levelGroup.add(win);
-        }
+        var par = new T.Mesh(new T.BoxGeometry(w + 0.25, 0.3, w + 0.25), new T.MeshPhongMaterial({ color: 0xd9c3a0, shininess: 4 }));
+        par.position.set(b.position.x, h + 0.1, b.position.z);
+        par.castShadow = true;
+        levelGroup.add(par);
       }
     }
 
@@ -523,13 +668,16 @@ function __startGame() {
         var patch = new T.Mesh(new T.BoxGeometry(4.2, 0.05, 4.6), MAT.grass);
         patch.position.set(3.6, 0.04, zc); patch.receiveShadow = true; levelGroup.add(patch);
         for (var k = 0; k < 3; k++) {
-          var kk = new T.Group();
-          var kb = new T.Mesh(new T.BoxGeometry(0.34, 0.5, 0.24), new T.MeshLambertMaterial({ color: [0xe74c3c, 0x27ae60, 0x8e44ad][k] }));
-          kb.position.y = 0.55; kk.add(kb);
-          var kh = new T.Mesh(new T.BoxGeometry(0.26, 0.26, 0.26), SKIN);
-          kh.position.y = 0.95; kk.add(kh);
-          kk.position.set(3.6 + (k - 1) * 1.15, 0, zc + (k - 1) * 1.1);
-          levelGroup.add(kk);
+          var kp = makePerson({
+            shirt: [0xd94f3d, 0x2e86c1, 0x7d4b9a][k],
+            pants: [0x2f3a52, 0x3d4a2a, 0x40354a][k],
+            shoe: 0x2a2320, cap: k === 0 ? 0xf7f3e8 : false
+          });
+          kp.root.position.set(3.6 + (k - 1) * 1.15, 0, zc + (k - 1) * 1.1);
+          kp.root.rotation.y = rng() * Math.PI * 2;
+          kp.root.scale.setScalar(0.94);
+          levelGroup.add(kp.root);
+          levelData.npcs.push({ p: kp, x: 3.6 + (k - 1) * 1.15, z: zc + (k - 1) * 1.1, dir: 0, speed: 0.35, t: rng() * 6, idle: true });
         }
         levelData.kids.push({ z: zc, x: 3.6, hw: 2.4, hd: 2.6 });
       }
@@ -561,6 +709,24 @@ function __startGame() {
       levelData.hearts[1].mesh.position.set(0, 1.05, -25);
     }
 
+    // pedestrians on the sidewalks (modest Egyptian clothing)
+    var palette = [
+      [0xf4efe2, 0x2f3a52], [0xdfe6ef, 0x37455e], [0xe8dcc4, 0x4a3f36],
+      [0xf2e3e3, 0x394a3a], [0xdbe7f0, 0x2b3a4a], [0xf5e9d6, 0x413a52]
+    ];
+    for (var n = 0; n < 7; n++) {
+      var pl = palette[n % palette.length];
+      var np = makePerson({ shirt: pl[0], pants: pl[1], shoe: 0x2a2320, cap: n % 3 === 0 ? 0xf7f3e8 : false });
+      var side = n % 2 === 0 ? -1 : 1;
+      var nx = side * (4.9 + rng() * 1.3);
+      var nz = -12 - rng() * (L - 40);
+      np.root.position.set(nx, 0, nz);
+      np.root.rotation.y = side > 0 ? Math.PI : 0;
+      np.root.scale.setScalar(0.9 + rng() * 0.18);
+      levelGroup.add(np.root);
+      levelData.npcs.push({ p: np, x: nx, z: nz, dir: side > 0 ? -1 : 1, speed: 1.0 + rng() * 0.7, t: rng() * 6, idle: false });
+    }
+
     // mosque at the end
     var mq = new T.Group();
     var base = new T.Mesh(new T.BoxGeometry(11, 5.4, 11), MAT.mosque);
@@ -582,7 +748,7 @@ function __startGame() {
     // reset player
     player.pos.set(0, 0, 4);
     player.vy = 0; player.y = 0; player.speed = 0; player.angle = Math.PI;
-    camYaw = 0; camPitch = 0.26;
+    camYaw = 0; camPitch = 0.2;
     state.hearts = 0; state.tries = cfg.tries; state.passed = 0;
     checkpoint = new T.Vector3(0, 0, 4);
     updateHud();
@@ -592,7 +758,7 @@ function __startGame() {
   var state = { mode: 'ready', level: 0, hearts: 0, tries: 3, passed: 0, running: false };
   var player = { pos: new T.Vector3(0, 0, 4), y: 0, vy: 0, speed: 0, angle: Math.PI, onGround: true };
   var checkpoint = new T.Vector3(0, 0, 4);
-  var camYaw = 0, camPitch = 0.26, camDist = 6.4, camShake = 0;
+  var camYaw = 0, camPitch = 0.2, camDist = 4.6, camShake = 0;
   var animT = 0, stepAcc = 0, elapsed = 0;
 
   var input = { ix: 0, iy: 0, run: false };
@@ -872,24 +1038,35 @@ function __startGame() {
 
     // animation
     var k = clamp(player.speed / RUN, 0, 1);
-    animT += dt * (3.2 + k * 11);
-    var swing = (0.25 + k * 0.75) * Math.sin(animT);
-    if (player.onGround) {
-      kid.legL.rotation.x = swing; kid.legR.rotation.x = -swing;
-      kid.armL.rotation.x = -swing * 0.85; kid.armR.rotation.x = swing * 0.85;
-      kid.root.position.y = Math.abs(Math.sin(animT)) * 0.07 * k;
-    } else {
-      kid.legL.rotation.x = -0.5; kid.legR.rotation.x = 0.35;
-      kid.armL.rotation.x = -1.1; kid.armR.rotation.x = -1.1;
-      kid.root.position.y = 0;
-    }
-    kid.root.rotation.x = k * 0.13;
-    kid.glow.material.opacity = clamp(state.hearts / 14, 0, 0.55);
-    if (kid.blob) { kid.blob.position.y = 0.02 - player.y; kid.blob.material.opacity = 0.22 / (1 + player.y * 1.6); }
-    kid.glow.scale.setScalar(1 + state.hearts * 0.03);
+    animT += dt * (2.6 + k * 9);
+    animatePerson(kid, animT, k, !player.onGround);
+    kid.glow.material.opacity = clamp(state.hearts / 16, 0, 0.4);
+    if (kid.blob) { kid.blob.position.y = 0.015 - player.y; kid.blob.material.opacity = 0.26 / (1 + player.y * 1.6); }
+    kid.glow.scale.setScalar(1 + state.hearts * 0.02);
+    // sun follows the player so shadows stay crisp
+    sun.position.set(player.pos.x - 14, 30, player.pos.z + 13);
+    sun.target.position.set(player.pos.x, 0, player.pos.z);
+    sun.target.updateMatrixWorld();
 
     updateHud();
     return slow;
+  }
+
+  function updateNpcs(dt) {
+    for (var i = 0; i < levelData.npcs.length; i++) {
+      var n = levelData.npcs[i];
+      if (n.idle) {
+        n.t += dt * 1.1;
+        animatePerson(n.p, n.t, 0.08, false);
+        continue;
+      }
+      n.z += n.dir * n.speed * dt;
+      if (n.z < -levelData.len - 8) n.z = 18;
+      if (n.z > 20) n.z = -levelData.len - 6;
+      n.p.root.position.z = n.z;
+      n.t += dt * (2.0 + n.speed * 1.4);
+      animatePerson(n.p, n.t, n.speed / RUN, false);
+    }
   }
 
   function updateCars(dt) {
@@ -904,13 +1081,17 @@ function __startGame() {
   }
 
   function updateCamera(dt) {
-    var target = new T.Vector3(player.pos.x, player.y + 1.5, player.pos.z);
+    var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+    var target = new T.Vector3(player.pos.x, player.y + 1.34, player.pos.z);
     var off = new T.Vector3(
       Math.sin(camYaw) * Math.cos(camPitch),
-      Math.sin(camPitch) + 0.08,
+      Math.sin(camPitch) + 0.1,
       Math.cos(camYaw) * Math.cos(camPitch)
     ).multiplyScalar(camDist);
     var desired = target.clone().add(off);
+    desired.x += Math.cos(camYaw) * 0.42;
+    desired.z += -Math.sin(camYaw) * 0.42;
+    if (desired.y < 0.65) desired.y = 0.65;
     var t = 1 - Math.pow(0.0009, dt);
     camera.position.lerp(desired, t);
     if (camShake > 0) {
@@ -919,9 +1100,9 @@ function __startGame() {
       camera.position.y += (Math.random() - 0.5) * camShake * 0.5;
     }
     var k = clamp(player.speed / RUN, 0, 1);
-    var look = new T.Vector3(player.pos.x, player.y + 1.25 + k * 0.1, player.pos.z - 2.2);
+    var look = new T.Vector3(player.pos.x + fx * 2.1, player.y + 1.1 + k * 0.08, player.pos.z + fz * 2.1);
     camera.lookAt(look);
-    camera.fov = lerp(62, 70, k);
+    camera.fov = lerp(58, 66, k);
     camera.updateProjectionMatrix();
   }
 
@@ -943,6 +1124,7 @@ function __startGame() {
     readKeys();
     updatePlayer(dt);
     updateCars(dt);
+    updateNpcs(dt);
     updateCamera(dt);
     // bob the hearts
     for (var i = 0; i < levelData.hearts.length; i++) {
