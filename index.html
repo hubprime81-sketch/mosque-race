@@ -907,7 +907,18 @@ function __startGame() {
     advance: advance,
     setLevel: function (i) { state.level = clamp(i, 0, 2); buildLevel(state.level); state.mode = 'ready'; },
     force: function (ix, iy, run) { input.ix = ix; input.iy = iy; input.run = !!run; },
-    jump: doJump
+    jump: doJump,
+    grabFirst: function () { if (levelData.hearts[0]) collect(levelData.hearts[0]); return !!window.__voicePlayed; },
+    nearestHeart: function () {
+      var best = null;
+      for (var i = 0; i < levelData.hearts.length; i++) {
+        var h = levelData.hearts[i];
+        if (h.taken) continue;
+        var d = Math.abs(h.z - player.pos.z);
+        if (!best || d < best.d) best = { d: Math.round(d), z: h.z, x: h.x };
+      }
+      return best;
+    }
   };
 }
 
