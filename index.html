@@ -90,11 +90,29 @@
   <div id="foot">برايم هب · لعبة الذكر</div>
 </div>
 
-<script src="three.min.js"></script>
 <script>
 (function () {
+  var srcs = [
+    'https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js',
+    'https://unpkg.com/three@0.149.0/build/three.min.js',
+    'three.min.js'
+  ];
+  var i = 0;
+  function next() {
+    if (i >= srcs.length) { window.__threeFailed = true; return; }
+    var s = document.createElement('script');
+    s.src = srcs[i++];
+    s.async = false;
+    s.onerror = next;
+    document.head.appendChild(s);
+  }
+  next();
+})();
+</script>
+<script>
+function __startGame() {
   'use strict';
-  var T = THREE;
+  var T = window.THREE;
   var clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
   var lerp = function (a, b, t) { return a + (b - a) * t; };
   function mulberry32(a) {
@@ -889,6 +907,23 @@
     force: function (ix, iy, run) { input.ix = ix; input.iy = iy; input.run = !!run; },
     jump: doJump
   };
+}
+
+(function waitForThree() {
+  var tries = 0;
+  function check() {
+    if (window.THREE && window.THREE.WebGLRenderer) { __startGame(); return; }
+    tries++;
+    if (window.__threeFailed || tries > 150) {
+      var c = document.getElementById('cardText');
+      var b = document.getElementById('cardBtn');
+      if (c) c.textContent = 'محتاج نت وصل عشان نحمّل محرك الرسومات.\nافتح اللينك تاني والنت شغال.';
+      if (b) b.style.display = 'none';
+      return;
+    }
+    setTimeout(check, 60);
+  }
+  check();
 })();
 </script>
 </body>
