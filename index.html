@@ -190,7 +190,8 @@ function __startGame() {
       if (voiceEl.paused === false) { voiceEl.pause(); }
       voiceEl.currentTime = 0;
       var pr = voiceEl.play();
-      if (pr && pr.catch) pr.catch(function () {});
+      window.__voicePlayed = true;
+      if (pr && pr.catch) pr.catch(function (e) { window.__voiceError = String(e && e.name || e); });
     } catch (e) {}
   }
 
@@ -544,7 +545,7 @@ function __startGame() {
   function updateHud() {
     el.level.textContent = ['١', '٢', '٣'][state.level] || '١';
     el.hearts.textContent = state.hearts;
-    var dist = Math.max(0, Math.round(Math.abs(player.pos.z) - 2));
+    var dist = Math.max(0, Math.round(Math.abs(player.pos.z - levelData.mosqueZ) - 6));
     el.dist.textContent = dist;
   }
 
@@ -898,7 +899,8 @@ function __startGame() {
         mode: state.mode, level: LEVELS[state.level].n, hearts: state.hearts, tries: state.tries,
         x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), y: +player.y.toFixed(2),
         speed: +player.speed.toFixed(2), dist: Math.round(Math.abs(player.pos.z)),
-        obstacles: levelData.obstacles.length, heartsTotal: levelData.cfg.hearts
+        obstacles: levelData.obstacles.length, heartsTotal: levelData.cfg.hearts,
+        voice: voiceEl ? voiceEl.readyState : -1, voicePlayed: !!window.__voicePlayed
       };
     },
     start: startRun,
