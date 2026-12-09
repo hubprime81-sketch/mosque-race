@@ -536,7 +536,7 @@ function __startGame() {
 
       // hearts between obstacles
       if (zc < nextHeart) {
-        var text = DHIKR[levelData.hearts.length % 3];
+        var text = DHIKR[levelData.hearts.length % DHIKR.length];
         var hg = new T.Group();
         var heartGeo = new T.SphereGeometry(0.24, 10, 8);
         var hm = new T.Mesh(heartGeo, new T.MeshBasicMaterial({ color: 0xff5d7a }));
