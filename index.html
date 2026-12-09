@@ -22,6 +22,19 @@
   .pill b{ color:var(--gold2); font-size:15px; }
   #heartsPill{ color:#ff8fa3; }
 
+  #picker{ display:flex; gap:8px; margin:10px 0 4px; }
+  .pick{ flex:1; padding:9px 6px; border-radius:12px; border:1px solid rgba(217,180,90,.45);
+    background:rgba(255,255,255,.06); color:#e9e2d2; font:600 13px/1.2 inherit; cursor:pointer;
+    transition:transform .15s ease, background .2s ease, border-color .2s ease; }
+  .pick.on{ background:rgba(217,180,90,.22); border-color:#d9b45a; color:#fff6dd; transform:translateY(-1px); }
+  #speed{ position:fixed; inset:0; pointer-events:none; opacity:0; transition:opacity .3s ease;
+    background:repeating-linear-gradient(118deg, rgba(255,255,255,0) 0 26px, rgba(255,255,255,.16) 26px 28px);
+    -webkit-mask-image:radial-gradient(circle at 50% 58%, transparent 34%, #000 82%);
+    mask-image:radial-gradient(circle at 50% 58%, transparent 34%, #000 82%); }
+  @keyframes hPulse{ 0%{transform:scale(1)} 45%{transform:scale(1.32)} 100%{transform:scale(1)} }
+  .pulse{ animation:hPulse .42s ease-out; }
+  @keyframes popIn{ 0%{transform:scale(.7);opacity:0} 65%{transform:scale(1.06)} 100%{transform:scale(1);opacity:1} }
+  #cardBox{ animation:popIn .35s ease-out; }
   #hint{ position:absolute; left:50%; transform:translateX(-50%); top:calc(58px + env(safe-area-inset-top));
     background:rgba(14,22,38,.8); border:1px solid rgba(217,180,90,.4); color:var(--ink);
     padding:7px 14px; border-radius:12px; font-size:13px; font-weight:600; opacity:0; transition:opacity .25s;
@@ -84,9 +97,14 @@
 اقفز من الحفر والحيطان، استنى العربية تعدي، واجمع القلوب المكتوب عليها الذكر.
 كل ما تجمع أكتر، الطفل يكبر ووشه ينوّر لحد ما يوصل الجامع.</p>
       <div id="stars"></div>
+      <div id="picker">
+        <button class="pick on" data-char="boy">شاب بالجلابية</button>
+        <button class="pick" data-char="girl">بنت محتشمة</button>
+      </div>
       <button id="cardBtn">ابدأ</button>
     </div>
   </div>
+  <div id="speed"></div>
   <div id="foot">برايم هب · لعبة الذكر</div>
 </div>
 
@@ -256,8 +274,8 @@ function __startGame() {
   scene.background = SKY_DAY.clone();
   scene.fog = new T.Fog(0xf3e2c4, 42, 140);
   var camera = new T.PerspectiveCamera(62, 1, 0.1, 500);
-  var hemi = new T.HemisphereLight(0xfff4dd, 0xc9a273, 0.85); scene.add(hemi);
-  var sun = new T.DirectionalLight(0xfff0c8, 1.05);
+  var hemi = new T.HemisphereLight(0xfff4dd, 0xc9a273, 0.72); scene.add(hemi);
+  var sun = new T.DirectionalLight(0xfff0c8, 0.92);
   sun.position.set(-18, 34, 16);
   sun.castShadow = true;
   sun.shadow.mapSize.width = 2048; sun.shadow.mapSize.height = 2048;
@@ -269,6 +287,7 @@ function __startGame() {
   scene.add(sun);
   scene.add(sun.target);
   var fill = new T.DirectionalLight(0xffd9a8, 0.32); fill.position.set(20, 12, -30); scene.add(fill);
+  var rim = new T.DirectionalLight(0xa9d4ff, 0.42); rim.position.set(16, 9, -22); scene.add(rim);
   var sunMesh = new T.Mesh(new T.SphereGeometry(6, 16, 12), new T.MeshBasicMaterial({ color: 0xfff0c0 }));
   scene.add(sunMesh);
 
@@ -370,15 +389,41 @@ function __startGame() {
   var HAIR = new T.MeshLambertMaterial({ color: 0x241a12 });
   var kid = { root: new T.Group(), body: null, head: null, armL: null, armR: null, legL: null, legR: null, glow: null };
 
+  /* ---------- stylized (GTA-like) toon shading ---------- */
+  var TOON_GRAD = (function () {
+    var data = new Uint8Array([70, 130, 190, 235, 255]);
+    var t = new T.DataTexture(data, 5, 1, T.RedFormat);
+    t.minFilter = t.magFilter = T.NearestFilter;
+    t.needsUpdate = true;
+    return t;
+  })();
+
+  var HEART_GEO = (function () {
+    var sh = new T.Shape();
+    sh.moveTo(0.5, 0.5);
+    sh.bezierCurveTo(0.5, 0.5, 0.4, 0, 0, 0);
+    sh.bezierCurveTo(-0.6, 0, -0.6, 0.7, -0.6, 0.7);
+    sh.bezierCurveTo(-0.6, 1.1, -0.3, 1.54, 0.5, 1.9);
+    sh.bezierCurveTo(1.3, 1.54, 1.6, 1.1, 1.6, 0.7);
+    sh.bezierCurveTo(1.6, 0.7, 1.6, 0, 1.0, 0);
+    sh.bezierCurveTo(0.7, 0, 0.5, 0.5, 0.5, 0.5);
+    var g = new T.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: true, bevelSize: 0.09, bevelThickness: 0.08, bevelSegments: 2, curveSegments: 6 });
+    g.center();
+    g.scale(0.26, 0.26, 0.26);
+    g.rotateZ(Math.PI);
+    return g;
+  })();
+
   /* ---------- character rig (realistic child proportions) ---------- */
   function makePerson(o) {
     o = o || {};
-    var skin = new T.MeshPhongMaterial({ color: o.skin || 0xd9a878, shininess: 7, specular: 0x1b1410 });
-    var shirt = new T.MeshPhongMaterial({ color: o.shirt || 0xf2ede0, shininess: 5, specular: 0x121212 });
-    var pants = new T.MeshPhongMaterial({ color: o.pants || 0x2f3a52, shininess: 5, specular: 0x121212 });
-    var shoe = new T.MeshPhongMaterial({ color: o.shoe || 0x2a2320, shininess: 14, specular: 0x333333 });
-    var hairMat = new T.MeshPhongMaterial({ color: o.hair || 0x231a13, shininess: 10, specular: 0x222222 });
-    var capMat = o.cap === false ? null : new T.MeshPhongMaterial({ color: o.cap || 0xf7f3e8, shininess: 3, specular: 0x0c0c0c });
+    function toonMat(col) { return new T.MeshLambertMaterial({ color: col }); }
+    var skin = toonMat(o.skin || 0xd9a878);
+    var shirt = toonMat(o.shirt || 0xf2ede0);
+    var pants = toonMat(o.pants || 0x2f3a52);
+    var shoe = toonMat(o.shoe || 0x2a2320);
+    var hairMat = toonMat(o.hair || 0x231a13);
+    var capMat = o.cap === false ? null : toonMat(o.cap || 0xf7f3e8);
 
     var root = new T.Group();
     var body = new T.Group(); root.add(body);
@@ -430,7 +475,7 @@ function __startGame() {
 
     // arms: shoulder -> elbow -> hand
     function arm(sx) {
-      var sh = joint(body, sx * 0.152, 0.985);
+      var sh = joint(body, sx * 0.168, 0.985);
       var up = new T.Mesh(new T.CapsuleGeometry(0.042, 0.145, 4, 10), shirt);
       up.position.y = -0.095; up.castShadow = true; sh.add(up);
       var el = joint(sh, 0, -0.195);
@@ -450,9 +495,42 @@ function __startGame() {
       shin.position.y = -0.105; shin.castShadow = true; knee.add(shin);
       var foot = new T.Mesh(new T.BoxGeometry(0.082, 0.052, 0.185), shoe);
       foot.position.set(0, -0.252, 0.028); foot.castShadow = true; knee.add(foot);
-      return { hip: hip, knee: knee };
+      return { hip: hip, knee: knee, thigh: thigh, shin: shin, foot: foot };
     }
     var aL = arm(-1), aR = arm(1), lL = leg(-1), lR = leg(1);
+
+    // modest long garment (jalabiya / dress)
+    if (o.robe) {
+      var robeMat = toonMat(o.robeColor || o.shirt || 0xf4efe2);
+      var robe = new T.Mesh(new T.CylinderGeometry(0.145, 0.225, 0.9, 18, 1, false), robeMat);
+      robe.position.y = 0.53; robe.castShadow = true; body.add(robe);
+      var yoke = new T.Mesh(new T.BoxGeometry(0.34, 0.1, 0.22), robeMat);
+      yoke.position.y = 0.965; yoke.castShadow = true; body.add(yoke);
+      var hem = new T.Mesh(new T.TorusGeometry(0.222, 0.02, 6, 20), toonMat(0xd8cfbc));
+      hem.rotation.x = Math.PI / 2; hem.position.y = 0.085; body.add(hem);
+      lL.thigh.visible = false; lL.shin.visible = false;
+      lR.thigh.visible = false; lR.shin.visible = false;
+    }
+
+    // hijab for the girl
+    if (o.hijab) {
+      var hjMat = toonMat(o.hijab);
+      var hcap = new T.Mesh(new T.SphereGeometry(0.126, 18, 14), hjMat);
+      hcap.scale.set(1.03, 1.07, 1.0); hcap.position.set(0, 1.203, -0.03); hcap.castShadow = true; body.add(hcap);
+      var hdrape = new T.Mesh(new T.CylinderGeometry(0.108, 0.185, 0.3, 16, 1, true), hjMat);
+      hdrape.position.set(0, 1.0, -0.008); hdrape.castShadow = true; body.add(hdrape);
+      hair.visible = false;
+    }
+
+    // GTA-style ink outline on head and torso
+    function ink(mesh, k) {
+      var m = new T.Mesh(mesh.geometry, new T.MeshBasicMaterial({ color: 0x201811, side: T.BackSide }));
+      m.scale.set(k, k, k);
+      m.position.copy(mesh.position);
+      mesh.parent.add(m);
+      return m;
+    }
+    ink(torso, 1.07); ink(head, 1.06);
 
     var glow = new T.Mesh(new T.SphereGeometry(0.55, 14, 10), new T.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.0 }));
     glow.position.y = 1.1; body.add(glow);
@@ -467,9 +545,62 @@ function __startGame() {
     };
   }
 
-  var kid = makePerson({ shirt: 0xf4efe2, pants: 0x2f3a52, shoe: 0x3a2f27, cap: 0xf9f5ea });
-  kid.root.position.set(0, 0, 0);
-  playerGroup.add(kid.root);
+  var CHARS = {
+    boy: {
+      shirt: 0xf6f1e4, pants: 0xf6f1e4, robe: true, robeColor: 0xf7f2e6,
+      shoe: 0x3a2f27, cap: 0xf9f5ea, skin: 0xd9a878, hair: 0x231a13
+    },
+    girl: {
+      shirt: 0xe6a6bd, pants: 0xe6a6bd, robe: true, robeColor: 0xdfa0b8,
+      shoe: 0x6b4a55, cap: false, hijab: 0xf0cdd9, skin: 0xe3b189, hair: 0x231a13
+    }
+  };
+  var currentChar = 'boy';
+  var kid = null;
+  function setCharacter(key) {
+    currentChar = CHARS[key] ? key : 'boy';
+    if (kid) { playerGroup.remove(kid.root); }
+    kid = makePerson(CHARS[currentChar]);
+    playerGroup.add(kid.root);
+    // character effects: aura + magic ring
+    var auraTex = (function () {
+      var c = document.createElement('canvas'); c.width = 128; c.height = 128;
+      var x = c.getContext('2d');
+      var gr = x.createRadialGradient(64, 64, 4, 64, 64, 62);
+      gr.addColorStop(0, 'rgba(255,235,180,0.55)');
+      gr.addColorStop(0.5, 'rgba(255,205,120,0.18)');
+      gr.addColorStop(1, 'rgba(255,190,90,0)');
+      x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+      var t = new T.CanvasTexture(c); t.needsUpdate = true; return t;
+    })();
+    var aura = new T.Sprite(new T.SpriteMaterial({ map: auraTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0.5 }));
+    aura.scale.set(1.75, 1.75, 1); aura.position.y = 0.16; aura.renderOrder = -1;
+    kid.root.add(aura);
+    var ring = new T.Mesh(new T.RingGeometry(0.62, 0.74, 28),
+      new T.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.35, side: T.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03;
+    kid.root.add(ring);
+    kid.aura = aura; kid.ring = ring;
+    try { localStorage.setItem('mosque-char', currentChar); } catch (e) {}
+    var btns = document.querySelectorAll('.pick');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].getAttribute('data-char') === currentChar);
+    }
+  }
+  setCharacter('boy');
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem('mosque-char'); } catch (e) {}
+    if (saved && CHARS[saved]) setCharacter(saved);
+    var btns = document.querySelectorAll('.pick');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        setCharacter(this.getAttribute('data-char'));
+        if (window.Sound && Sound.ensure) Sound.ensure();
+      });
+    }
+  })();
 
   function animatePerson(p, t, k, air) {
     if (air) {
@@ -548,22 +679,7 @@ function __startGame() {
     if (idx === 2) { skyUniforms.topColor.value.setHex(0x1d2a4a); skyUniforms.bottomColor.value.setHex(0x53688f); scene.fog.color = FOG_NIGHT.clone(); sunMesh.material.color.setHex(0xdfe8ff); sun.color.setHex(0xc9d8ff); }
     scene.fog.near = 40; scene.fog.far = 150;
 
-    // ground + road
-    var sandTex = noiseTexture('#e7c795', '150,120,80');
-    sandTex.repeat.set(28, 40);
-    var sandMat = new T.MeshPhongMaterial({ map: sandTex, shininess: 2, specular: 0x0a0a0a });
-    var ground = new T.Mesh(new T.PlaneGeometry(140, L + 120), sandMat);
-    ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, -L / 2);
-    ground.receiveShadow = true;
-    levelGroup.add(ground);
-
-    var roadTex = noiseTexture('#4d4a46', '30,28,26');
-    roadTex.repeat.set(3, 60);
-    var roadMat = new T.MeshPhongMaterial({ map: roadTex, shininess: 8, specular: 0x151515 });
-    var road = new T.Mesh(new T.PlaneGeometry(9, L + 30), roadMat);
-    road.rotation.x = -Math.PI / 2; road.position.set(0, 0.01, -L / 2 + 8);
-    road.receiveShadow = true;
-    levelGroup.add(road);
+    var holes = [];
 
     // sidewalks + kerbs
     var kerbMat = new T.MeshLambertMaterial({ color: 0xcfc3ae });
@@ -624,26 +740,60 @@ function __startGame() {
 
     // obstacles
     var zc = -34;
-    var kinds = ['pit', 'wall', 'mud', 'car', 'kids', 'pit', 'wall', 'car'];
+    var kinds = ['pit', 'wall', 'mud', 'car', 'tyres', 'pit', 'wall', 'car', 'pit', 'wall'];
     var heartEvery = Math.max(16, Math.floor(L / cfg.hearts));
     var nextHeart = -24;
 
     while (zc > -L + 26) {
       var kind = kinds[Math.floor(rng() * kinds.length)];
       if (kind === 'car' && levelData.cars.length >= cfg.cars) kind = 'pit';
-      if (kind === 'kids' && levelData.kids.length >= cfg.kids) kind = 'mud';
       if (kind === 'mud' && levelData.obstacles.filter(function (o) { return o.kind === 'mud'; }).length >= cfg.mud) kind = 'pit';
 
       var lane = rng() < 0.5 ? -1.6 : 1.6;
       if (kind === 'pit') {
-        var pw = 2.2 + rng() * 1.1;
-        var pit = new T.Mesh(new T.BoxGeometry(4.6, 0.5, pw), MAT.pit);
-        pit.position.set(0, -0.24, zc); pit.receiveShadow = true; levelGroup.add(pit);
-        levelData.obstacles.push({ kind: 'pit', z: zc, hw: 2.3, hd: pw / 2 });
+        var pr = 1.15 + rng() * 0.5;
+        var depth = 1.5;
+        var hole = new T.Group();
+        var inner = new T.Mesh(new T.CylinderGeometry(pr, pr * 0.82, depth, 20, 1, true),
+          new T.MeshPhongMaterial({ color: 0x4a3524, side: T.BackSide, shininess: 1, specular: 0x050505 }));
+        inner.position.y = -depth / 2 + 0.03; inner.receiveShadow = true; hole.add(inner);
+        var hbot = new T.Mesh(new T.CircleGeometry(pr * 0.83, 20), new T.MeshBasicMaterial({ color: 0x0c0906 }));
+        hbot.rotation.x = -Math.PI / 2; hbot.position.y = -depth + 0.05; hole.add(hbot);
+        var rim = new T.Mesh(new T.TorusGeometry(pr, 0.11, 6, 24), new T.MeshPhongMaterial({ color: 0x9c7748, shininess: 3 }));
+        rim.rotation.x = -Math.PI / 2; rim.position.y = 0.02; rim.castShadow = true; hole.add(rim);
+        for (var ch = 0; ch < 5; ch++) {
+          var ang = rng() * Math.PI * 2;
+          var chunk = new T.Mesh(new T.BoxGeometry(0.22 + rng() * 0.2, 0.1, 0.2 + rng() * 0.2),
+            new T.MeshPhongMaterial({ color: 0x7d6242, shininess: 2 }));
+          chunk.position.set(Math.cos(ang) * (pr + 0.35), 0.05, Math.sin(ang) * (pr + 0.35));
+          chunk.rotation.y = rng() * 3; chunk.castShadow = true; hole.add(chunk);
+        }
+        hole.position.set(0, 0, zc);
+        levelGroup.add(hole);
+        // warning cone
+        var cone = new T.Group();
+        var cb = new T.Mesh(new T.BoxGeometry(0.42, 0.06, 0.42), new T.MeshPhongMaterial({ color: 0x2a2a2a }));
+        cb.position.y = 0.03; cone.add(cb);
+        var cc = new T.Mesh(new T.ConeGeometry(0.19, 0.5, 12), new T.MeshPhongMaterial({ color: 0xff7a1a, shininess: 20 }));
+        cc.position.y = 0.31; cc.castShadow = true; cone.add(cc);
+        cone.position.set(pr + 0.9, 0, zc + 0.6);
+        levelGroup.add(cone);
+        holes.push({ x: 0, z: zc, r: pr });
+        levelData.obstacles.push({ kind: 'pit', z: zc, hw: pr, hd: pr, r: pr });
       } else if (kind === 'wall') {
-        var wall = new T.Mesh(new T.BoxGeometry(3.4, 1.15, 0.5), MAT.wall);
-        wall.position.set(lane, 0.57, zc); wall.castShadow = true; wall.receiveShadow = true; levelGroup.add(wall);
-        levelData.obstacles.push({ kind: 'wall', z: zc, hw: 1.7, hd: 0.3, x: lane });
+        var hurdle = new T.Group();
+        var postMat = new T.MeshPhongMaterial({ color: 0xdfe3e8, shininess: 30 });
+        [-1, 1].forEach(function (sd) {
+          var post = new T.Mesh(new T.CylinderGeometry(0.045, 0.045, 1.0, 8), postMat);
+          post.position.set(sd * 1.55, 0.5, 0); post.castShadow = true; hurdle.add(post);
+        });
+        var bar = new T.Mesh(new T.BoxGeometry(3.3, 0.16, 0.1), new T.MeshPhongMaterial({ color: 0xe23b3b, shininess: 25 }));
+        bar.position.y = 0.92; bar.castShadow = true; hurdle.add(bar);
+        var bar2 = new T.Mesh(new T.BoxGeometry(3.3, 0.08, 0.08), new T.MeshPhongMaterial({ color: 0xf4f4f4 }));
+        bar2.position.y = 0.72; hurdle.add(bar2);
+        hurdle.position.set(0, 0, zc);
+        levelGroup.add(hurdle);
+        levelData.obstacles.push({ kind: 'wall', z: zc, hw: 1.75, hd: 0.25, x: 0 });
       } else if (kind === 'mud') {
         var mud = new T.Mesh(new T.BoxGeometry(5.2, 0.06, 3.2), MAT.mud);
         mud.position.set(0, 0.03, zc); mud.receiveShadow = true; levelGroup.add(mud);
@@ -664,31 +814,29 @@ function __startGame() {
           speed: (5.5 + rng() * 3) * cfg.speedMul,
           phase: rng() * 6
         });
-      } else if (kind === 'kids') {
-        var patch = new T.Mesh(new T.BoxGeometry(4.2, 0.05, 4.6), MAT.grass);
-        patch.position.set(3.6, 0.04, zc); patch.receiveShadow = true; levelGroup.add(patch);
-        for (var k = 0; k < 3; k++) {
-          var kp = makePerson({
-            shirt: [0xd94f3d, 0x2e86c1, 0x7d4b9a][k],
-            pants: [0x2f3a52, 0x3d4a2a, 0x40354a][k],
-            shoe: 0x2a2320, cap: k === 0 ? 0xf7f3e8 : false
-          });
-          kp.root.position.set(3.6 + (k - 1) * 1.15, 0, zc + (k - 1) * 1.1);
-          kp.root.rotation.y = rng() * Math.PI * 2;
-          kp.root.scale.setScalar(0.94);
-          levelGroup.add(kp.root);
-          levelData.npcs.push({ p: kp, x: 3.6 + (k - 1) * 1.15, z: zc + (k - 1) * 1.1, dir: 0, speed: 0.35, t: rng() * 6, idle: true });
+      } else if (kind === 'tyres') {
+        var tyreMat = new T.MeshPhongMaterial({ color: 0x22242a, shininess: 12, specular: 0x2a2a2a });
+        var stackX = lane;
+        for (var t2 = 0; t2 < 3; t2++) {
+          var tyre = new T.Mesh(new T.TorusGeometry(0.42, 0.16, 8, 16), tyreMat);
+          tyre.rotation.x = Math.PI / 2;
+          tyre.position.set(stackX + (t2 % 2 ? 0.9 : 0), 0.16 + t2 * 0.3, zc + (t2 % 2 ? 0.9 : 0));
+          tyre.castShadow = true; tyre.receiveShadow = true;
+          levelGroup.add(tyre);
         }
-        levelData.kids.push({ z: zc, x: 3.6, hw: 2.4, hd: 2.6 });
+        var grassPatch = new T.Mesh(new T.BoxGeometry(4.4, 0.06, 4.4), MAT.grass);
+        grassPatch.position.set(stackX, 0.03, zc); grassPatch.receiveShadow = true; levelGroup.add(grassPatch);
+        levelData.obstacles.push({ kind: 'wall', z: zc, hw: 1.4, hd: 0.6, x: stackX });
       }
 
       // hearts between obstacles
       if (zc < nextHeart) {
         var text = DHIKR[levelData.hearts.length % DHIKR.length];
         var hg = new T.Group();
-        var heartGeo = new T.SphereGeometry(0.24, 10, 8);
-        var hm = new T.Mesh(heartGeo, new T.MeshBasicMaterial({ color: 0xff5d7a }));
-        hm.scale.set(1, 1.15, 1); hg.add(hm);
+        var hm = new T.Mesh(HEART_GEO, new T.MeshPhongMaterial({ color: 0xe8456b, emissive: 0x3d0710, shininess: 60, specular: 0xffd7e0 }));
+        hm.castShadow = true; hg.add(hm);
+        var halo = new T.Mesh(new T.SphereGeometry(0.42, 12, 10), new T.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.14 }));
+        hg.add(halo);
         var sp = new T.Sprite(new T.SpriteMaterial({ map: dhikrTexture(text), transparent: true, depthWrite: false }));
         sp.scale.set(1.9, 0.95, 1); sp.position.y = 0.62; hg.add(sp);
         hg.position.set(lane * 0.55, 1.05, zc - 4);
@@ -709,24 +857,33 @@ function __startGame() {
       levelData.hearts[1].mesh.position.set(0, 1.05, -25);
     }
 
+    // ground + road cut around the holes
+    function buildSheet(w, y0, y1, yLevel, texRepeatX, texRepeatY, colorHex) {
+      var sh = new T.Shape();
+      sh.moveTo(-w / 2, y0); sh.lineTo(w / 2, y0); sh.lineTo(w / 2, y1); sh.lineTo(-w / 2, y1); sh.closePath();
+      holes.forEach(function (hp) {
+        var path = new T.Path();
+        path.absarc(hp.x, -hp.z, hp.r * 0.98, 0, Math.PI * 2, true);
+        sh.holes.push(path);
+      });
+      var geo = new T.ShapeGeometry(sh, 20);
+      var tex = noiseTexture(colorHex, colorHex === '#e7c795' ? '150,120,80' : '30,28,26');
+      tex.repeat.set(texRepeatX, texRepeatY);
+      var mesh = new T.Mesh(geo, new T.MeshPhongMaterial({ map: tex, shininess: colorHex === '#e7c795' ? 2 : 8, specular: 0x0d0d0d }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = yLevel;
+      mesh.receiveShadow = true;
+      levelGroup.add(mesh);
+      return mesh;
+    }
+    buildSheet(150, -70, L + 70, -0.02, 0.2, 0.2, '#e7c795');
+    buildSheet(9, -23, L + 7, 0.012, 0.34, 0.16, '#4d4a46');
+
     // pedestrians on the sidewalks (modest Egyptian clothing)
     var palette = [
       [0xf4efe2, 0x2f3a52], [0xdfe6ef, 0x37455e], [0xe8dcc4, 0x4a3f36],
       [0xf2e3e3, 0x394a3a], [0xdbe7f0, 0x2b3a4a], [0xf5e9d6, 0x413a52]
     ];
-    for (var n = 0; n < 7; n++) {
-      var pl = palette[n % palette.length];
-      var np = makePerson({ shirt: pl[0], pants: pl[1], shoe: 0x2a2320, cap: n % 3 === 0 ? 0xf7f3e8 : false });
-      var side = n % 2 === 0 ? -1 : 1;
-      var nx = side * (4.9 + rng() * 1.3);
-      var nz = -12 - rng() * (L - 40);
-      np.root.position.set(nx, 0, nz);
-      np.root.rotation.y = side > 0 ? Math.PI : 0;
-      np.root.scale.setScalar(0.9 + rng() * 0.18);
-      levelGroup.add(np.root);
-      levelData.npcs.push({ p: np, x: nx, z: nz, dir: side > 0 ? -1 : 1, speed: 1.0 + rng() * 0.7, t: rng() * 6, idle: false });
-    }
-
     // mosque at the end
     var mq = new T.Group();
     var base = new T.Mesh(new T.BoxGeometry(11, 5.4, 11), MAT.mosque);
@@ -771,6 +928,7 @@ function __startGame() {
     cardBtn: document.getElementById('cardBtn'), stars: document.getElementById('stars'),
     knob: document.getElementById('knob'), stick: document.getElementById('stick')
   };
+  var speedEl = document.getElementById('speed');
   var hintTimer = 0;
   function showHint(text, ms) {
     el.hint.textContent = text; el.hint.classList.add('show');
@@ -903,6 +1061,13 @@ function __startGame() {
     state.passed++;
     playDhikrVoice();
     showHint('+' + heart.text, 1200);
+    burst(heart.mesh.position, 0xffd0dd, 16, 3.4, 2.4);
+    burst(heart.mesh.position, 0xfff0c0, 10, 2.2, 3.2);
+    if (el.hearts) {
+      el.hearts.classList.remove('pulse');
+      void el.hearts.offsetWidth;
+      el.hearts.classList.add('pulse');
+    }
     updateHud();
   }
 
@@ -952,9 +1117,9 @@ function __startGame() {
       var o = levelData.obstacles[i];
       if (!near(o, 4)) continue;
       if (o.kind === 'pit') {
-        if (Math.abs(pz - o.z) < o.hd - 0.15 && Math.abs(px) < o.hw - 0.15 && py < 0.4) { resetToCheckpoint('وقعت في الحفرة'); return 1; }
+        if (Math.sqrt(px * px + (pz - o.z) * (pz - o.z)) < o.r - 0.12 && py < 0.4) { resetToCheckpoint('وقعت في الحفرة'); return 1; }
       } else if (o.kind === 'wall') {
-        if (Math.abs(pz - o.z) < o.hd + 0.35 && Math.abs(px - o.x) < o.hw + 0.3 && py < 1.05) { resetToCheckpoint('خبطت في الحيط'); return 1; }
+        if (Math.abs(pz - o.z) < o.hd + 0.3 && Math.abs(px - o.x) < o.hw + 0.25 && py < 0.95) { resetToCheckpoint('خبطت في الحاجز'); return 1; }
       }
     }
     // mud slow
@@ -1029,7 +1194,10 @@ function __startGame() {
     if (!player.onGround) {
       player.vy -= GRAV * dt;
       player.y += player.vy * dt;
-      if (player.y <= 0) { player.y = 0; player.vy = 0; player.onGround = true; }
+      if (player.y <= 0) {
+        player.y = 0; player.vy = 0; player.onGround = true;
+        if (window.__fxDust) window.__fxDust();
+      }
     }
 
     // apply to mesh
@@ -1043,6 +1211,22 @@ function __startGame() {
     kid.glow.material.opacity = clamp(state.hearts / 16, 0, 0.4);
     if (kid.blob) { kid.blob.position.y = 0.015 - player.y; kid.blob.material.opacity = 0.26 / (1 + player.y * 1.6); }
     kid.glow.scale.setScalar(1 + state.hearts * 0.02);
+    if (kid.aura) {
+      var pulse = 0.26 + Math.sin(animT * 1.6) * 0.05 + clamp(state.hearts / 50, 0, 0.22);
+      kid.aura.material.opacity = pulse;
+      kid.aura.scale.setScalar(1.7 + Math.sin(animT * 1.9) * 0.1);
+    }
+    if (kid.ring) {
+      kid.ring.rotation.z += dt * 0.7;
+      kid.ring.material.opacity = 0.22 + clamp(state.hearts / 30, 0, 0.35);
+    }
+    // running trail + footstep puffs
+    trailT += dt;
+    if (k > 0.45 && player.onGround && trailT > 0.075 && parts.length < 46) {
+      trailT = 0;
+      var tp = new T.Vector3(player.pos.x, player.y + 0.12, player.pos.z);
+      burst(tp, 0xffe0a8, 1, 0.9, 0.7);
+    }
     // sun follows the player so shadows stay crisp
     sun.position.set(player.pos.x - 14, 30, player.pos.z + 13);
     sun.target.position.set(player.pos.x, 0, player.pos.z);
@@ -1050,6 +1234,52 @@ function __startGame() {
 
     updateHud();
     return slow;
+  }
+
+  /* ---------- motion graphics: particle bursts ---------- */
+  var PART_TEX = (function () {
+    var c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    var x = c.getContext('2d');
+    var gr = x.createRadialGradient(32, 32, 2, 32, 32, 30);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.45, 'rgba(255,225,150,0.85)');
+    gr.addColorStop(1, 'rgba(255,200,90,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    var t = new T.CanvasTexture(c); t.needsUpdate = true; return t;
+  })();
+  var parts = [];
+  var trailT = 0;
+  function burst(pos, colorHex, count, spread, up) {
+    for (var i = 0; i < count; i++) {
+      var sp = new T.Sprite(new T.SpriteMaterial({ map: PART_TEX, color: colorHex || 0xffd98a, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+      sp.position.copy(pos);
+      var sc = 0.16 + Math.random() * 0.16;
+      sp.scale.setScalar(sc);
+      scene.add(sp);
+      parts.push({
+        s: sp, t: 0, life: 0.55 + Math.random() * 0.45, sc: sc,
+        v: new T.Vector3((Math.random() - 0.5) * (spread || 3.2), (up || 2.6) + Math.random() * 2.2, (Math.random() - 0.5) * (spread || 3.2))
+      });
+    }
+  }
+  window.__fxDust = function () {
+    if (parts.length > 70) return;
+    burst(new T.Vector3(player.pos.x, player.y + 0.06, player.pos.z), 0xe8d6b4, 9, 2.6, 1.0);
+  };
+
+  function updateParts(dt) {
+    for (var i = parts.length - 1; i >= 0; i--) {
+      var p = parts[i];
+      p.t += dt;
+      p.v.y -= 7.5 * dt;
+      p.s.position.addScaledVector(p.v, dt);
+      var f = 1 - p.t / p.life;
+      p.s.material.opacity = Math.max(0, f);
+      p.s.scale.setScalar(p.sc * (0.5 + f * 0.8));
+      if (p.t >= p.life) {
+        scene.remove(p.s); p.s.material.dispose(); parts.splice(i, 1);
+      }
+    }
   }
 
   function updateNpcs(dt) {
@@ -1125,6 +1355,16 @@ function __startGame() {
     updatePlayer(dt);
     updateCars(dt);
     updateNpcs(dt);
+    updateParts(dt);
+    for (var hi = 0; hi < levelData.hearts.length; hi++) {
+      var hh = levelData.hearts[hi];
+      if (hh.taken) continue;
+      hh.mesh.rotation.y = Math.atan2(camera.position.x - hh.mesh.position.x, camera.position.z - hh.mesh.position.z);
+      hh.mesh.position.y = 1.05 + Math.sin(now * 0.002 + hi) * 0.09;
+    }
+    if (speedEl) {
+      speedEl.style.opacity = ((player.speed / RUN) > 0.62 && state.mode === 'run') ? '0.5' : '0';
+    }
     updateCamera(dt);
     // bob the hearts
     for (var i = 0; i < levelData.hearts.length; i++) {
@@ -1159,6 +1399,7 @@ function __startGame() {
     setLevel: function (i) { state.level = clamp(i, 0, 2); buildLevel(state.level); state.mode = 'ready'; },
     force: function (ix, iy, run) { input.ix = ix; input.iy = iy; input.run = !!run; },
     jump: doJump,
+    setChar: function (k) { setCharacter(k); return currentChar; },
     grabFirst: function () { if (levelData.hearts[0]) collect(levelData.hearts[0]); return !!window.__voicePlayed; },
     nearestHeart: function () {
       var best = null;
