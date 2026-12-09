@@ -741,7 +741,7 @@ function __startGame() {
   }
 
   /* ---------------- level content ---------------- */
-  var levelData = { obstacles: [], hearts: [], cars: [], kids: [], npcs: [], pitchPlayers: [], ball: null, pitchCenter: null, mosqueZ: 0, len: 0, cfg: LEVELS[0] };
+  var levelData = { obstacles: [], hearts: [], cars: [], kids: [], npcs: [], solids: [], pitchPlayers: [], ball: null, pitchCenter: null, mosqueZ: 0, len: 0, cfg: LEVELS[0] };
   var heartTex = {};
 
   function dhikrTexture(text) {
@@ -784,6 +784,7 @@ function __startGame() {
     levelData.cars = [];
     levelData.kids = [];
     levelData.npcs = [];
+    levelData.solids = [];
     levelData.pitchPlayers = [];
     levelData.ball = null;
     levelData.pitchCenter = null;
@@ -866,6 +867,7 @@ function __startGame() {
       b.position.set(bx, bh / 2, bz);
       b.castShadow = true; b.receiveShadow = true;
       levelGroup.add(b);
+      levelData.solids.push({ x1: bx - bw / 2, x2: bx + bw / 2, z1: bz - bd / 2, z2: bz + bd / 2, h: bh });
       // parapet + water tank + AC units
       var par = new T.Mesh(new T.BoxGeometry(bw + 0.3, 0.35, bd + 0.3), new T.MeshPhongMaterial({ color: 0xcbb491, shininess: 4 }));
       par.position.set(bx, bh + 0.15, bz); par.castShadow = true; levelGroup.add(par);
@@ -944,6 +946,8 @@ function __startGame() {
       var kit = kits[pi % 2];
       var pl = makePerson({ shirt: kit[0], pants: kit[1], shoe: 0x22262c, cap: false, skin: [0xd9a878, 0xc98f60, 0xe3b189][pi % 3] });
       pl.root.scale.setScalar(0.98);
+      var ph0 = pi * 1.05, rd0 = 3.2 + (pi % 3) * 1.7;
+      pl.root.position.set(-28 + Math.cos(ph0) * rd0, 0, pitchZ + Math.sin(ph0) * rd0 * 0.62);
       levelGroup.add(pl.root);
       levelData.pitchPlayers.push({ p: pl, phase: pi * 1.05, rad: 3.2 + (pi % 3) * 1.7, t: Math.random() * 6 });
     }
@@ -1602,6 +1606,22 @@ function __startGame() {
     desired.x += Math.cos(camYaw) * 0.42;
     desired.z += -Math.sin(camYaw) * 0.42;
     if (desired.y < 0.65) desired.y = 0.65;
+    // keep the camera out of buildings so the 360 orbit never clips through walls
+    var dxs = desired.x - target.x, dys = desired.y - target.y, dzs = desired.z - target.z;
+    var frac = 1, steps = 10;
+    for (var si2 = 1; si2 <= steps; si2++) {
+      var f2 = si2 / steps;
+      var sx2 = target.x + dxs * f2, sy2 = target.y + dys * f2, sz2 = target.z + dzs * f2;
+      var hit = false;
+      for (var bi2 = 0; bi2 < levelData.solids.length; bi2++) {
+        var sd2 = levelData.solids[bi2];
+        if (sx2 > sd2.x1 - 0.35 && sx2 < sd2.x2 + 0.35 && sz2 > sd2.z1 - 0.35 && sz2 < sd2.z2 + 0.35 && sy2 < sd2.h + 0.3) { hit = true; break; }
+      }
+      if (hit) { frac = Math.max(0.18, (si2 - 1) / steps); break; }
+    }
+    if (frac < 1) {
+      desired.set(target.x + dxs * frac, Math.max(0.7, target.y + dys * frac), target.z + dzs * frac);
+    }
     var t = 1 - Math.pow(0.0009, dt);
     camera.position.lerp(desired, t);
     if (camShake > 0) {
